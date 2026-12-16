@@ -46,6 +46,7 @@ public class ClienteServiceImpl implements ClienteService {
     private String directorioUpload;
 
     private static final List<String> TIPOS_PERMITIDOS = Arrays.asList("image/jpg", "image/jpeg", "image/png", "image/gif");
+    private static final List<String> EXTENSIONES_PERMITIDAS = Arrays.asList(".jpg", ".jpeg", ".png", ".gif");
 
     @Override
     @Transactional
@@ -70,22 +71,24 @@ public class ClienteServiceImpl implements ClienteService {
                 fotoValida = false;
                 log.info("la foto no es una imagen válida, no se guardará");
             }
-            log.info("se comienza a validar el nombre del archivo");
+            log.info("se comienza a validar el nombre y la extensión del archivo");
             String nombreOriginal = foto.getOriginalFilename();
+            String extension = "";
             if (nombreOriginal == null || !nombreOriginal.contains(".")) {
                 fotoValida = false;
                 log.info("el nombre del archivo es inválido, no se guardará");
-            }
-            log.info("se comienza a validar la extensión del archivo");
-            String extension = nombreOriginal.substring(nombreOriginal.lastIndexOf(".")).toLowerCase();
-            List<String> extensionesPermitidas = Arrays.asList(".jpg", ".jpeg", ".png", ".gif");
-            if (!extensionesPermitidas.contains(extension)) {
-                fotoValida = false;
-                log.info("la extensión del archivo no es permitida, no se guardará");
+            } else {
+                extension = nombreOriginal.substring(nombreOriginal.lastIndexOf(".")).toLowerCase();
+                if (!EXTENSIONES_PERMITIDAS.contains(extension)) {
+                    fotoValida = false;
+                    log.info("la extensión del archivo no es permitida, no se guardará");
+                }
             }
             if (fotoValida) {
                 log.info("se comienza a guardar la foto");
-                String uniqueFilename = UUID.randomUUID() + "_" + foto.getOriginalFilename();
+                // Solo UUID + extensión: el nombre original podía exceder la longitud de la columna
+                // o traer rutas ("../"); el nombre original no se usa para nada más.
+                String uniqueFilename = UUID.randomUUID() + extension;
                 Path rootPath = Paths.get(directorioUpload).resolve(uniqueFilename);
                 Path rootAbsoluthPath = rootPath.toAbsolutePath();
                 log.info("rootAbsoluthPath: {}", rootAbsoluthPath);
@@ -127,33 +130,36 @@ public class ClienteServiceImpl implements ClienteService {
         Optional<Cliente> clienteOptional = clienteRepository.findByIdAndEstatus(idCliente, 1);
         if (clienteOptional.isEmpty()) {
             log.info("no existe el cliente");
-            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_UNKNOWN, null);
+            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.CLIENT_UNKNOWN, null);
         }
         Cliente cliente = clienteOptional.get();
-        if (cliente.getFoto().trim().isEmpty()) {
+        if (cliente.getFoto() == null || cliente.getFoto().trim().isEmpty()) {
             log.info("el cliente no tiene foto asignada");
-            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_SAVED, null);
+            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_WITHOUT_IMAGE, null);
         }
         log.info("se comienza a eliminar la imagen de la carpeta");
         String foto = cliente.getFoto().trim();
-        Path rutaArchivo = Paths.get(directorioUpload).resolve(foto).normalize();
-        boolean eliminado;
-        try {
-            eliminado = Files.deleteIfExists(rutaArchivo);
-        } catch (IOException e) {
-            log.info("debido a un error, no se pudo eliminar la imagen: {}", e.getMessage());
-            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.IMAGE_NOT_UPDATE, null);
-        }
-        if (!eliminado) {
-            log.info("no se pudo eliminar la imagen");
-            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.IMAGE_NOT_UPDATE, null);
+        Path rutaArchivo = rutaDentroDeUploads(foto);
+        if (rutaArchivo == null) {
+            log.info("el nombre de la foto guardado apunta fuera del directorio de fotos, solo se limpia el campo");
+        } else {
+            try {
+                // Si el archivo ya no existe (p. ej. se perdió el contenedor) igual se limpia el campo:
+                // antes se respondía error y la referencia rota quedaba para siempre.
+                if (!Files.deleteIfExists(rutaArchivo)) {
+                    log.info("el archivo {} ya no existía, solo se limpia el campo", rutaArchivo);
+                }
+            } catch (IOException e) {
+                log.info("debido a un error, no se pudo eliminar la imagen: {}", e.getMessage());
+                return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.IMAGE_NOT_UPDATE, null);
+            }
         }
         log.info("se comienza a eliminar el nombre de la imagen de la base de datos");
         cliente.setFoto("");
         cliente.setActualizado(Timestamp.valueOf(LocalDateTime.now(ZoneId.of("America/Mexico_City"))));
         clienteRepository.save(cliente);
         log.info("se regresa el cliente modificado");
-        return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_SAVED, null);
+        return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.IMAGE_DELETED, null);
     }
 
     @Override
@@ -174,7 +180,11 @@ public class ClienteServiceImpl implements ClienteService {
     @Override
     public Resource getFoto(String foto) {
         log.info("se comienza a obtener la imagen");
-        Path rutaArchivo = Paths.get(directorioUpload).resolve(foto).normalize();
+        Path rutaArchivo = rutaDentroDeUploads(foto);
+        if (rutaArchivo == null) {
+            log.info("se pidió una ruta fuera del directorio de fotos: {}", foto);
+            return getSinFoto();
+        }
         try {
             Resource recurso = new UrlResource(rutaArchivo.toUri());
             log.info("se valida que el archivo exista y sea legible");
@@ -198,7 +208,7 @@ public class ClienteServiceImpl implements ClienteService {
         Optional<Cliente> clienteOptional = clienteRepository.findByIdAndEstatus(idCliente, 1);
         if (clienteOptional.isEmpty()) {
             log.info("no existe el cliente");
-            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_UNKNOWN, null);
+            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.CLIENT_UNKNOWN, null);
         }
         Cliente cliente = clienteOptional.get();
         log.info("se comienza a eliminar el cliente");
@@ -229,13 +239,13 @@ public class ClienteServiceImpl implements ClienteService {
         Optional<Cliente> clienteOptional = clienteRepository.findByIdAndEstatus(idCliente, 1);
         if (clienteOptional.isEmpty()) {
             log.info("no existe el cliente");
-            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CLIENT_UNKNOWN, null);
+            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.CLIENT_UNKNOWN, null);
         }
         log.info("se busca que no exista el celular dado en los demás clientes");
         Optional<Cliente> clienteCelular = clienteRepository.findByCelularAndIdNotAndEstatus(request.getCelular().trim(), idCliente, 1);
         if (clienteCelular.isPresent()) {
             log.info("ya existe otro cliente con ese celular, no se puede modificar");
-            return new ResponseService(Constants.RESPONSE_TYPE_SUCCESS, Constants.CEL_EXISTS, null);
+            return new ResponseService(Constants.RESPONSE_TYPE_ERROR, Constants.CEL_EXISTS, null);
         }
         Cliente cliente = clienteOptional.get();
         log.info("se comienza a sobreescribir los nuevos datos");
@@ -262,8 +272,15 @@ public class ClienteServiceImpl implements ClienteService {
         }
     }
 
+    /** Ruta del archivo dentro del directorio de fotos, o null si el nombre intenta salir de él ("../"). */
+    private Path rutaDentroDeUploads(String nombreArchivo) {
+        Path base = Paths.get(directorioUpload).toAbsolutePath().normalize();
+        Path ruta = base.resolve(nombreArchivo).normalize();
+        return ruta.startsWith(base) && !ruta.equals(base) ? ruta : null;
+    }
+
     private int getPuntos(Integer idClient) {
-        Optional<Puntos> puntosOptional = puntosRepository.findTopByOrderByIdDesc(idClient);
+        Optional<Puntos> puntosOptional = puntosRepository.findTopByClienteIdAndEstatusOrderByIdDesc(idClient, 1);
         int puntosTotales = 0;
         if (puntosOptional.isPresent()) puntosTotales = puntosOptional.get().getPuntos();
         return puntosTotales;

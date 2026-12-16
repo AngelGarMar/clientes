@@ -17,7 +17,9 @@ public class ClienteRequest implements Serializable {
     @NotNull(message = "El campo edad no puede ser vacío.")
     @Min(value = 1, message = "La edad mínima permitida es 1")
     private Integer edad;
-    @Pattern(regexp = "^$|^\\d{10}$", message = "El campo celular debe tener exactamente 10 números si se proporciona.")
+    // Obligatorio: la columna `celular` es NOT NULL varchar(10) y la entidad exige 10 caracteres.
+    @NotBlank(message = "El campo celular no puede ser vacío.")
+    @Pattern(regexp = "^\\d{10}$", message = "El campo celular debe tener exactamente 10 números.")
     private String celular;
     @Size(min = 0, max = 20)
     private String tarjeta;

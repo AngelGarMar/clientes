@@ -38,7 +38,7 @@ public class Cliente {
     private String tarjeta;
     @Size(min = 0, max = 45)
     private String insen;
-    @Size(min = 0, max = 45)
+    @Size(min = 0, max = 100) // igual que la columna varchar(100)
     private String foto;
     private Timestamp creado;
     private Timestamp actualizado;

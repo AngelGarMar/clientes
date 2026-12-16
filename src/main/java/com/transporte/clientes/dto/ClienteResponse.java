@@ -43,6 +43,6 @@ public class ClienteResponse implements Serializable {
         } else this.modificado = "";
         this.estatus = cliente.getEstatus();
         this.puntos = puntos;
-        this.fotoUrl = cliente.getFoto().isEmpty() ? "" : "/clients/foto/" + cliente.getFoto();
+        this.fotoUrl = cliente.getFoto() == null || cliente.getFoto().isBlank() ? "" : "/clients/foto/" + cliente.getFoto();
     }
 }

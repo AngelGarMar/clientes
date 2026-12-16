@@ -16,5 +16,7 @@ public class Constants {
     public static final String CLIENT_GET = "Cliente obtenido correctamente.";
     public static final String CLIENTS_GET = "Clientes obtenidos correctamente.";
     public static final String CLIENT_CREATE_DISABLED = "No se pueden crear clientes.";
-    public static final String IMAGE_NOT_UPDATE = "No se puedo eliminar la foto.";
+    public static final String IMAGE_NOT_UPDATE = "No se pudo eliminar la foto.";
+    public static final String IMAGE_DELETED = "Foto eliminada correctamente.";
+    public static final String CLIENT_WITHOUT_IMAGE = "El cliente no tiene foto asignada.";
 }
